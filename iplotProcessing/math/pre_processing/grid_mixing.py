@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from scipy.interpolate import interp1d, interp2d
 import numpy as np
 import typing
@@ -10,7 +12,7 @@ from iplotProcessing.core import Signal, BufferObject
 
 from iplotLogging import setupLogger
 
-from scipy.interpolate.interpnd import LinearNDInterpolator
+from scipy.interpolate import LinearNDInterpolator
 
 logger = setupLogger.get_logger(__name__, "INFO")
 
@@ -44,7 +46,7 @@ def align(signals: typing.List[Signal], curr_signal: Signal, mode=GridAlignmentM
     indep_ids = signals[0].independent_accessors
     num_independent = len(indep_ids)
     common_bases = [BufferObject()] * num_independent
-    dict_result = {}
+    dict_result = defaultdict(dict)
 
     if not num_signals or not num_independent:
         return
@@ -76,8 +78,11 @@ def align(signals: typing.List[Signal], curr_signal: Signal, mode=GridAlignmentM
                         y_data = BufferObject(input_arr=f(common_bases[0]), unit=dunit)
                         if sig.label == curr_signal.label:
                             sig.data_store[i] = y_data
-                        key = sig.label if sig.label != curr_signal.label else 'self'
-                        dict_result[key] = {"data": y_data}
+                        key = sig.label.split(":")[0] if sig.label != curr_signal.label else 'self'
+                        if sig.envelope:
+                            dict_result[key][list(sig.alias_map.keys())[i]] = y_data
+                        else:
+                            dict_result[key]["data"] = y_data
                 elif sig.data_store[i].ndim == 2:
                     f = interp2d(sig.data_store[indep_ids[1]], sig.data_store[indep_ids[0]],
                                  sig.data_store[i], kind=kind)
@@ -98,7 +103,7 @@ def align(signals: typing.List[Signal], curr_signal: Signal, mode=GridAlignmentM
             for i in indep_ids:
                 if sig.label == curr_signal.label:
                     sig.data_store[i] = common_bases[i]
-                key = sig.label if sig.label != curr_signal.label else 'self'
+                key = sig.label.split(":")[0] if sig.label != curr_signal.label else 'self'
                 dict_result[key]["time"] = common_bases[i]
 
         except AttributeError:
