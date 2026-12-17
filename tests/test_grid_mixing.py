@@ -5,9 +5,12 @@ import pytest
 
 from iplotProcessing.common.errors import InvalidNDims
 from iplotProcessing.core.bobject import BufferObject
+from iplotProcessing.common.interpolation import InterpolationKind
+from iplotProcessing.core.signal import Signal
 from iplotProcessing.math.pre_processing.grid_mixing import (
     _check_alias_map_equal,
     _get_common_num_dims,
+    align,
     get_coarsest_time_unit,
     get_finest_time_unit,
     intersection,
@@ -138,3 +141,58 @@ class TestTimeUnitHelpers:
         plain = np.array([1, 2, 3])
         out = get_coarsest_time_unit([plain])
         assert out == "ns"
+
+
+def _signal(label, axes, values, alias_map=None):
+    """A signal with the given independent axes (in order) and dependent values."""
+    sig = Signal()
+    sig.label, sig.envelope = label, False
+    if alias_map:
+        sig.alias_map.clear()
+        sig.alias_map.update(alias_map)
+    sig.data_store.clear()
+    sig.data_store.extend(BufferObject(np.asarray(a, dtype=float)) for a in [*axes, values])
+    return sig
+
+
+CONTOUR = {'r': {'idx': 0, 'independent': True}, 'z': {'idx': 1, 'independent': True}, 'psi': {'idx': 2}}
+
+
+class TestAlign:
+
+    def test_1d_signals_on_the_union_of_their_time_bases(self):
+        a = _signal('a', [[0, 2, 4]], [0, 20, 40])
+        b = _signal('b', [[1, 3]], [100, 300])
+        result = align([a, b], curr_signal=a, kind=InterpolationKind.LINEAR)
+        np.testing.assert_allclose(result['self']['time'], [0, 1, 2, 3, 4])
+        np.testing.assert_allclose(result['self']['data'], [0, 10, 20, 30, 40])
+        np.testing.assert_allclose(result['b']['data'], [0, 100, 200, 300, 400])
+        np.testing.assert_allclose(a.data, [0, 10, 20, 30, 40])
+        np.testing.assert_allclose(b.data, [100, 300])
+
+    def test_2d_profiles_are_interpolated_along_time(self):
+        # A time base and data of shape (time, radius), as an IMAS profile.
+        radius = [0.0, 0.5, 1.0]
+        a = _signal('a', [[0, 2]], np.outer([0, 2], [1, 2, 3]))
+        b = _signal('b', [[1, 3]], np.outer([1, 3], [1, 1, 1]))
+        result = align([a, b], curr_signal=a, kind=InterpolationKind.LINEAR)
+        np.testing.assert_allclose(result['self']['time'], [0, 1, 2, 3])
+        np.testing.assert_allclose(result['self']['data'], np.outer([0, 1, 2, 3], [1, 2, 3]))
+        np.testing.assert_allclose(result['b']['data'], np.outer([0, 1, 2, 3], [1, 1, 1]))
+        assert a.data.shape == (4, len(radius))
+
+    @pytest.mark.parametrize('kind', [InterpolationKind.LINEAR, InterpolationKind.PREVIOUS])
+    def test_2d_contours_are_interpolated_on_both_axes(self, kind):
+        # psi = r + 10 z on two grids: linear interpolation reproduces it exactly.
+        def contour(label, r, z):
+            return _signal(label, [r, z], np.add.outer(r, 10 * np.asarray(z)), CONTOUR)
+        a = contour('a', [0.0, 2.0], [0.0, 1.0])
+        b = contour('b', [1.0, 2.0], [0.0, 0.5, 1.0])
+        result = align([a, b], curr_signal=a, kind=kind)
+        assert result is not None
+        np.testing.assert_allclose(a.r, [0, 1, 2])
+        np.testing.assert_allclose(a.z, [0, 0.5, 1])
+        expected = {InterpolationKind.LINEAR: np.add.outer([0, 1, 2], [0, 5, 10]),
+                    InterpolationKind.PREVIOUS: np.add.outer([0, 0, 2], [0, 0, 10])}[kind]
+        np.testing.assert_allclose(a.psi, expected)
+        np.testing.assert_allclose(result['self']['data'], expected)
