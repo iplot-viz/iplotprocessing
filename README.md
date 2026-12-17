@@ -148,6 +148,9 @@ result = align([a, b], curr_signal=a,
 - `UNION` uses every time point of all signals; `INTERSECTION` uses evenly spaced points over
   the overlap of their time ranges. Values are interpolated with `scipy.interpolate.interp1d`
   of the given `kind`. With `PREVIOUS`, points before the first sample of a signal are `nan`.
+- Multi-dimensional data is interpolated along each axis that follows an independent array:
+  axis 0 follows the first, axis 1 the second, and so on. A profile (time with data of shape
+  `(time, radius)`) is interpolated along time; a contour `psi(r, z)` along `r` and `z`.
 - `curr_signal` is changed in place: its time base and data are replaced. The others are not.
 - The return value is a dict `{label or 'self': {'time': ..., 'data': ...}}` with the
   aligned arrays. It can be passed to `Parser.substitute_var(values, dict_result)`, so that
@@ -227,8 +230,6 @@ The package version is available as `iplotProcessing.__version__`.
 
 - `math/compute/` (correlation, fft, interpolation, zero crossings) and
   `math/pre_processing/` binning, sampling and smoothing are empty placeholders.
-- `align` uses `scipy.interpolate.interp2d` for 2-D data, which was removed in SciPy 1.14:
-  aligning 2-D signals fails there. 1-D signals are not affected.
 
 ## Running the tests
 
