@@ -269,13 +269,17 @@ class Parser:
         """Import the user modules of the configuration again, as their files are now, and let expressions use them so:
         all of them, as they may share files, as a helper two of them import. `module` goes first: if it fails, as for
         an error in its code, they all stay as they were and the error is raised. Another one that fails stays as it
-        was."""
-        brought, self._brought = self._brought, {}
-        taken = self._forget(set().union(*brought.values()))
+        was. The default modules are not imported again (see _protected)."""
+        brought = self._brought
+        defaults = {entry: set(names) for entry, names in brought.items() if entry in self.config[DEFAULT_MODULES]}
+        self._brought = defaults
+        protected = self._protected()
+        taken = self._forget(set().union(*(names for entry, names in brought.items() if entry not in defaults))
+                             - protected)
         try:
             self._import(module)
         except Exception:
-            for name in self._brought.pop(module, set()):
+            for name in self._brought.pop(module, set()) - protected:
                 sys.modules.pop(name, None)
             sys.modules.update(taken)
             self._brought = brought
@@ -285,8 +289,16 @@ class Parser:
     def _unload(self, modules: typing.Iterable[str]):
         """Take user modules no longer in the configuration out of expressions, and out of memory."""
         for module in modules:
-            self._forget(self._brought.pop(module, set()))
+            self._forget(self._brought.pop(module, set()) - self._protected())
         self._rebuild_namespace()
+
+    def _protected(self) -> typing.Set[str]:
+        """The modules the default modules of the configuration brought into sys.modules: they are never taken out of
+        it, even when a user module imports them too, as `from scipy import signal`. A default module found in a folder
+        of the path of its own, as numpy and scipy from an environment module on PYTHONPATH, is credited with its
+        modules like a user module is (see _credit); importing it again would load a second copy of its compiled
+        code."""
+        return set().union(*(self._brought.get(entry, set()) for entry in self.config[DEFAULT_MODULES]))
 
     @staticmethod
     def _forget(names: typing.Iterable[str]) -> dict:
