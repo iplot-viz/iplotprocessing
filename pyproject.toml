@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "iplotProcessing"
 description = "Data processing for applications using IDSs or CBS"
 authors = [
-    { name = "ITER Organization", email = "jscabanilla@minsait.com" },
+    { name = "Lana Abadie", email = "lana.abadie@iter.org" },
 ]
 maintainers = [
     { name = "Mario Gomez Ballesteros", email = "mgomezb@minsait.com" },
