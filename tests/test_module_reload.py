@@ -2,6 +2,7 @@
 restarting the application (mint#203)."""
 
 import importlib
+import json
 import sys
 import textwrap
 
@@ -203,3 +204,51 @@ class TestRemove:
         parser.reset_modules()
         assert 'coils' not in parser.supported_members
         assert 'np' in parser.supported_members and 'numpy' in sys.modules
+
+
+class TestDefaultModulesStay:
+    """A default module found in a folder of the path of its own, as numpy and scipy from an environment module on
+    PYTHONPATH, is never imported again: reloading it would load a second copy of its compiled code."""
+
+    @pytest.fixture
+    def parser(self, isolated_parser_config, path_folder, tmp_path):
+        runs = tmp_path / 'runs.txt'
+        site = path_folder('site')
+        site('base203/__init__.py', f'''\
+            with open({str(runs)!r}, 'a') as f:
+                f.write('run\\n')
+            from . import sub
+
+
+            class Gain:
+                pass
+            ''')
+        site('base203/sub.py', 'VALUE = 1\n')
+        path_folder('mods')('coils203.py', '''\
+            def gain(x):
+                return x + 1
+            ''')
+        config = tmp_path / 'parser_cfg' / 'default_modules.json'
+        config.write_text(json.dumps({'modules': ['numpy as np', 'base203'], 'user_modules': []}))
+        Parser = type(isolated_parser_config)
+        Parser._instance = None
+        parser = Parser()
+        for entry in ('coils203', 'from base203 import sub as sub203'):
+            parser.load_modules(entry)
+            parser.add_module_to_config(entry)
+        return parser, runs, dict(sys.modules)
+
+    @pytest.mark.parametrize('change', [
+        lambda parser: parser.reload_module('coils203'),
+        lambda parser: parser.reload_module('from base203 import sub as sub203'),
+        lambda parser: parser.clear_modules([3]),
+        lambda parser: parser.reset_modules(),
+    ], ids=['reload', 'reload-submodule-entry', 'clear', 'reset'])
+    def test_a_change_of_the_user_modules_keeps_them(self, parser, change):
+        parser, runs, before = parser
+        change(parser)
+        assert runs.read_text().count('run') == 1
+        for name in ('base203', 'base203.sub', 'numpy'):
+            assert sys.modules[name] is before[name]
+        assert parser.supported_members['base203'] is before['base203']
+        assert isinstance(parser.supported_members['Gain'](), before['base203'].Gain)
