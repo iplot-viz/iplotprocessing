@@ -1,152 +1,254 @@
-# Data Processing Library
-Data processing for IMAS, CODAC data. 
+# iplotProcessing
+
+Data processing for IDV components (MINT, iplotlib, ...) that plot IMAS and CODAC data.
+
+`iplotProcessing` provides:
+
+- `BufferObject`: a numpy array with a `unit` attribute;
+- `Signal`: a set of `BufferObject`s (time base and data, or other axes) on which arithmetic
+  and numpy functions act on the data and keep the time base;
+- `Parser`: evaluates user expressions such as `${ip} * 2 + np.max(${bt})`, where
+  `${...}` stands for a signal, with numpy, scipy and user-chosen Python modules available;
+- `align`: puts several signals on a common time base, so that they can be combined.
 
 ## Requirements
 
-1. **python <= 3.11**
-2. **Dependencies**: Managed
-   via [pyproject.toml](https://github.com/iplot-viz/iplotprocessing/blob/develop/pyproject.toml).
+- Python >= 3.9 (CI runs on Python 3.11, on Linux and Windows)
+- `iplotLogging >= 1.2.0`, `numpy >= 1.19.5`, `scipy >= 1.5.4`. The full list, with test
+  dependencies, is in [pyproject.toml](pyproject.toml).
 
-Install the package from PyPi:
+## Installation
 
-  ```bash
-  pip install iplotProcessing
-  ```
+From PyPI:
 
-### Installation with optional dependencies
-
-You can also install optional dependencies (e.g. test):
-
-  ```bash
-  pip install "iplotProcessing[test]"
-  ```
-
-## Structure
 ```bash
-├── common # ParameterID functions, table helpers, exceptions
-├── core # core data objects will be managed by a context i.e, user/developer's contact with signal processing methods
-├── math # Mathematical and signal-processing utilities, including numerical computations, data pre-processing and expression evaluation
-├── tests 
-└── tools # additional tools that don't fit in core or context
+pip install iplotProcessing
 ```
 
-+ The context can initialize itself from a pandas DataFrame or a csv file.
-+ The delimiter is customizable. Commonly used delimiter is ','. 
-+ The ',' delimiter causes a disambiguity when a field has a function with two or more arguments separated by ','
-  + Ex: convolve(${self}.time, ones(5))
-+ As the table (pd.DataFrame) is read, aliases are registered and new signals are added.
-+ An alias can refer to 
-  + a data source and a variable name
-  + an expression involving one or more variable names
-  + an expression involving one or more aliases
-+ Aliases can be used before their definition.
-+ The implementation makes sure aliases are available prior to addition of new signals.
+From source, with test dependencies:
+
 ```bash
-|--------------ENVIRONMENT-------------|
-|hash(params): Signal        |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|some_alias: hash(params)    |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|hash(params): Signal        |
-|some_alias: hash(params)    |
-|some_alias: hash(params)    |
-|hash(params): Signal        |
-|some_alias: hash(params)    |
-|some_alias: hash(params)    |
-|some_alias: hash(params)    |
-|some_alias: hash(params)    |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|...:...                               |
-|--------------------------------------|
+git clone https://github.com/iplot-viz/iplotprocessing.git
+cd iplotprocessing
+pip install -e ".[test]"
 ```
 
-## Implementation
-+ The context will have a global environment
-+ The environment
-  + is a hash-value dictionary
-  + uses a `blueprint.json` file to 
-    + specifies labels
-    + initialize the column names from labels or the key names
-    + specifies `code_name` that shall be used for the parameters in Python code.
-    + create hash from parameters with `no_hash=True`
-    + construct a signal from parameters without the `no_construct=True`
-    + specifies the type of the parameter
-    + specifies the default values
-    + indicates if a parameter's value (when specified in the row) should override the default 
-  + For example, 
-    + considering a codacuda DS, the variable name is a series of alpha-numeric characters
-        that the iplotDataAccess module can understand.
-    + considering an imasuda DS, the variable name is a forward-slash separated sequence of
-        words or numbers inside square-brackets (in case of AoS). Obviously, only the iplotDataAccess module can
-        understand it.
-  + The value in the dictionary for a given key is a `core/Signal` object
-  + We will have to somehow initialize a `core/Signal` object populated with the time, data members prior
-        to evaluating the expression.
-  + The key must also encode the data-source.
-    + Ex: varname=IP1, DS=JET and varname=IP1, DS=codacuda must be unique.
-  + The hash will be constructed from a set of parameters that have the `no_hash` value set to `true`
-+ The procedure to add a Signal,
-  + Context will need a variable name and a data source. 
-    + Ex. with codacuda DS, something like `${SignalName-X-Y-Z}+${SignalNameOther}` or simply `SignalName-X-Y-Z`
-    + Ex. with imasuda DS, something like `${core_profiles/profiles_1d/j_ohmic} + ${something/similar/to/the/previous/one}` or simply `core_profiles/profiles_1d/j_ohmic`
-  + Context uses a parsing tool to decode the input expression.
-  + insert the key-value (varname: resource) in the global environment.
-    + resource is a Signal.
-  + During this stage the environment cannot yet be used to evaluate expressions.
-    + The Signal's input expression should contain entries that are hash values (from the environment)
-    + At the time of addition, the Signal's input expression is in ASCII format.
-    + The parsing tool can interpret keys from its varDict, localDict member.
-  + It is required to **build** the context map.
-  + The process of building the context map implies that the existing environment must be used in the Signal's input expression.
-+ An expression can be evaluated with the context.
-  + It might have call some function to fetch the resource
-    + So expose a callback that shall be used to fetch the resource. This can be set in the user-app
-    + The callback parameters could be time range, pulse number, no. of samples, ...
-    + You are only required to provide a callback that will initialize a resource for a signal
-  + now eval the expression. `core/Signal` has implementations for every mathematical operation
-        and other complex stuff too(`__getitem__`). So ${Sig1} + ${Sig2} evaluates correctly in python.
-  + The local environment is setup as a throw-away dictionary for current evaluation.
-  + The `evaluate` function will initialize a couple keys in the local environment.
-    + `time`: the time base. (represented by `Signal.time`)
-    + `data`: the ydata in case of 1D signals. (represented by `Signal.data`)
-    + `data_primary`: alias for data. (represented by `Signal.data_primary`)
-    + `data_secondary`: the position vector in case of 2D signals. (ex: r in Te = f(r, t)) (represented by `Signal.data_secondary`)
-    + `time_unit`: represented by `Signal.time_unit`
-    + `data_unit`: represented by `data.unit`
-    + `data_primary_unit`: represented by `data_primary.unit`
-    + `data_secondary_unit`:represented by `data_secondary.unit`
-    + more to come..
-    + ....
-    + `self` in python means the object itself. Similarly, proposed syntax to access the current row's signal's members is
-      + Ex: for time access, `${self}.time`
-      + Ex: for data access, `${self}.data`
-    + So, all of these would evaluate correctly accordint the python data-member access syntax
-      + `${self}.time` = The member `time` of the `core/Signal` object for the processor corresponding to current row.
-  	  + `${Johm}.time` = The member `time` of the `core/Signal` object registered under the alias Johm in the global environment.
-  	  + `(ml0002+ml0004)/1` = The sum of two `core/Signal` objects which are registered under the alias `ml0002` and `ml0004`. 
-         Recall that mathematical operations on `core/Signal` objects are performed on the data with proper time mixing/interpolation.
-         Since `core/Signal` shall implement `__add__` and other mathematical ops. See [operators](https://docs.python.org/3/library/operator.html)
-         for some of the mathematical operators `core/Signal` shall implement. Basic '+', '*', '-', '/', etc.
-    + If the alias was registered, its valid to query an expression containing the alias.
+## Package layout
 
+```
+iplotProcessing/
+├── common/          # exceptions, time units, interpolation kinds, grid alignment modes
+├── core/            # BufferObject and Signal
+├── math/
+│   ├── expressions/     # the operators of Signal (binary, reflected, augmented, unary)
+│   ├── pre_processing/  # grid_mixing: align signals on a common time base
+│   └── compute/         # placeholders, empty for now
+└── tools/           # Parser, hash_code, default_modules.json
+```
 
-### Contributing
-1. Fork it!
-2. Create your feature branch: ```git checkout -b my-new-feature ```
-3. Commit your changes: ```git commit -am 'Add some feature' ```
-4. Push to the branch:```git push origin my-new-feature ```
-5. Submit a pull request
+## Quick start: signals
+
+```python
+from iplotProcessing.core import BufferObject, Signal
+
+t = BufferObject([0.0, 1.0, 2.0, 3.0], unit="s")
+
+a = Signal()
+a.data_store[0] = t                                           # time
+a.data_store[1] = BufferObject([1.0, 2.0, 3.0, 4.0], unit="A")  # data
+
+b = Signal()
+b.data_store[0] = t
+b.data_store[1] = BufferObject([10.0, 20.0, 30.0, 40.0], unit="A")
+
+c = a + b
+print(c.time, c.data)   # [0. 1. 2. 3.] [11. 22. 33. 44.]
+print(c.time.unit)      # s
+```
+
+- `signal.data_store` is the list of the underlying `BufferObject`s. **Set data through it**
+  (`signal.data_store[1] = ...`); the names (`signal.time`, `signal.data`) are for reading.
+- `signal.alias_map` maps the names to positions in `data_store`. The default is
+  `{'time': {'idx': 0, 'independent': True}, 'data': {'idx': 1}}`. Independent entries are
+  axes (time, `r`, `z`); the others are the values. For example, an envelope signal uses
+  `time`, `dmin`, `dmax`, `davg`, and a contour uses `r`, `z`, `psi`.
+- Operators (`+ - * / // % @ ** << >> & | ^`, their reflected and in-place forms, unary
+  `-`, `abs`, `~`) and numpy ufuncs (`np.sqrt(signal)`, ...) apply to the dependent
+  entries only; the axes are kept as they are. Both signals must have the same time base;
+  use `align` (below) when they don't.
+- The result of an operation on a `BufferObject` has its `unit` cleared (`''`): units are not
+  converted or propagated.
+
+## Expressions
+
+`Parser` evaluates a Python expression in which `${name}` refers to a signal:
+
+```python
+from iplotProcessing.tools import Parser
+
+p = Parser()
+p.clear_expr()
+p.set_expression("${ip} * ${bt} + np.max(${ip})")
+p.substitute_var({"ip": ip_signal, "bt": bt_signal})
+p.eval_expr()
+print(p.result)        # a BufferObject
+```
+
+Steps:
+
+1. `clear_expr()` resets the previous expression and its variables. Call it before each new
+   expression.
+2. `set_expression(expr, is_expression=False)` checks and compiles `expr`. A string with
+   no `${` and `}` is taken as a plain variable name and not compiled (`p.is_valid` is
+   `False`), unless `is_expression=True`.
+3. `substitute_var(values)` gives the signal for each name used in `${...}`.
+4. `eval_expr()` evaluates it; the value is in `p.result`. The methods return the parser,
+   so they can be chained: `p.substitute_var(values).eval_expr()`.
+
+Syntax:
+
+- `${name}` alone means the data of the signal (`${name}.data`). `${name}.time`,
+  `${name}.data`, `${name}.dmin`, `${name}.dmax` and `${name}.davg` select an entry
+  explicitly.
+- A number followed by a time unit becomes a `numpy.timedelta64`: `${t}.time + 2s`. Units:
+  `Y M W D h m s ms us ns`.
+- Names available: the modules of the configuration (by default `np` and scipy, see below),
+  the members of `Signal` and `BufferObject`, and those added with `p.inject(dict)`.
+  `Parser.get_var_expression(expr)` lists the names used in `${...}`.
+
+Restrictions, to keep evaluation safe and fast. Expressions are rejected with
+`InvalidExpression` (from `iplotProcessing.common`) when they:
+
+- contain `**`, `for `, `if `, `__`, `[]`, `()` or `{}`. So calls without arguments, such as
+  `${x}.max()`, are rejected: use `np.max(${x})`;
+- use a name that isn't available (for example `os.getcwd`);
+- have unbalanced `${` and `}`.
+
+At evaluation, a `TypeError` (often a missing value in `substitute_var`) is raised as
+`InvalidVariable`, which lists the names without a value.
+
+`Parser` is a singleton: `Parser()` always returns the same instance, so the modules of the
+configuration are imported only once per process.
+
+## Combining signals on different time bases
+
+```python
+from iplotProcessing.math.pre_processing.grid_mixing import align
+from iplotProcessing.common.grid_mixing import GridAlignmentMode
+from iplotProcessing.common.interpolation import InterpolationKind
+
+result = align([a, b], curr_signal=a,
+               mode=GridAlignmentMode.UNION,        # or INTERSECTION
+               kind=InterpolationKind.PREVIOUS)     # or LINEAR, NEAREST, CUBIC, ...
+```
+
+- All signals must have the same `alias_map`; otherwise `align` returns `None`. Each signal
+  also needs a `label` and an `envelope` (`True` or `False`) attribute: a signal without
+  them is skipped.
+- `UNION` uses every time point of all signals; `INTERSECTION` uses evenly spaced points over
+  the overlap of their time ranges. Values are interpolated with `scipy.interpolate.interp1d`
+  of the given `kind`. With `PREVIOUS`, points before the first sample of a signal are `nan`.
+- Multi-dimensional data is interpolated along each axis that follows an independent array:
+  axis 0 follows the first, axis 1 the second, and so on. A profile (time with data of shape
+  `(time, radius)`) is interpolated along time; a contour `psi(r, z)` along `r` and `z`.
+- `curr_signal` is changed in place: its time base and data are replaced. The others are not.
+- The return value is a dict `{label or 'self': {'time': ..., 'data': ...}}` with the
+  aligned arrays. It can be passed to `Parser.substitute_var(values, dict_result)`, so that
+  the expression uses the aligned values.
+
+## Python modules in expressions
+
+The modules available in expressions are listed in a JSON file, `default_modules.json`:
+
+```json
+{
+    "modules": ["numpy as np", "scipy.*"],
+    "user_modules": []
+}
+```
+
+- `modules` are the default modules, shipped with the package.
+- `user_modules` are added by the user (for example from the MINT GUI) and saved in the file.
+
+Each entry is an import of a **module**:
+
+| Entry                       | Names available in expressions                                   |
+|-----------------------------|------------------------------------------------------------------|
+| `numpy as np`               | `numpy`, `np`, and the members of numpy (`max`, `sqrt`, ...), of its submodules and their classes |
+| `scipy.*`                   | `scipy`, and the members of scipy, of its submodules and their classes |
+| `mytools`                   | `mytools`, and the members of `mytools` and of its submodules     |
+| `from scipy import signal as sg` | `sg`, and the members of `scipy.signal` (not of its submodules) |
+
+The `from ... import ...` form only imports modules, not functions: `from mytools import
+double` fails if `double` is a function. A user module must be importable (on `sys.path`).
+
+The file is read from the folder given by the `IPLOT_PMODULE_PATH` environment variable,
+and by default from the folder of the installed package (`iplotProcessing/tools/`):
+
+| Variable             | Default                        | Meaning                                       |
+|----------------------|--------------------------------|-----------------------------------------------|
+| `IPLOT_PMODULE_PATH` | folder of `iplotProcessing/tools` | Folder of `default_modules.json`.          |
+
+> **Notes**
+>
+> - The variable is read when `iplotProcessing.tools` is imported: set it before.
+> - When the installation is read-only (a shared environment), set `IPLOT_PMODULE_PATH` to a
+>   folder of your own, so that user modules can be saved. Otherwise
+>   `p.has_access_to_config()` is `False` and changes are not saved.
+> - **Copy `default_modules.json` into that folder.** If the file is missing or not valid
+>   JSON, a new one is written with no modules at all, not even numpy.
+> - With an editable install (`pip install -e .`) and no `IPLOT_PMODULE_PATH`, user modules
+>   are written into `iplotProcessing/tools/default_modules.json` of the repository: don't
+>   commit that change.
+
+Managing modules:
+
+```python
+p = Parser()
+p.add_module_to_config("mytools")   # saves it in user_modules
+p.load_modules("mytools")           # makes it available now
+p.reload_module("mytools")          # imports the user modules again, after editing their files
+p.get_modules()                     # ['numpy as np', 'scipy.*', 'mytools']
+p.clear_modules([2])                # removes user modules by their index in get_modules()
+p.reset_modules()                   # removes all user modules
+```
+
+When the parser is created, a module of the configuration that can't be imported is logged
+and removed from the configuration.
+
+## Other tools
+
+- `iplotProcessing.tools.hash_code(obj, propnames)`: an MD5 hash of the given attributes of
+  an object (in sorted order of their names); `hash_tuple(payload)` hashes a tuple.
+- `iplotProcessing.common`: the exceptions `InvalidExpression`, `InvalidVariable`,
+  `InvalidNDims`, and the lists of time units `DATE`, `TIME`, `PRECISE_TIME`, `DATE_TIME`,
+  `DATE_TIME_PRECISE`.
+
+The package version is available as `iplotProcessing.__version__`.
+
+## Known limitations
+
+- `math/compute/` (correlation, fft, interpolation, zero crossings) and
+  `math/pre_processing/` binning, sampling and smoothing are empty placeholders.
+
+## Running the tests
+
+```bash
+pip install -e ".[test]"
+pytest --cov=iplotProcessing
+```
+
+`iplotLogging` writes its log file under `~/.local/1Dtool/logs` by default; set
+`IPLOT_LOG_PATH` to write it elsewhere.
+
+## Contributing
+
+1. Fork the repository.
+2. Create your feature branch: `git checkout -b my-new-feature`
+3. Commit your changes: `git commit -am 'Add some feature'`
+4. Push to the branch: `git push origin my-new-feature`
+5. Open a pull request against `develop`.
+
+## License
+
+MIT
